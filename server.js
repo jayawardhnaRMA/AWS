@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 require("dotenv").config();
 
 const connectDB = require("./db/db");
@@ -11,6 +12,9 @@ const port = process.env.PORT || 8000;
 
 app.use(cors());
 app.use(express.json());
+
+// serve the frontend (public/index.html) at "/"
+app.use(express.static(path.join(__dirname, "public")));
 
 //connect to the database
 connectDB();
