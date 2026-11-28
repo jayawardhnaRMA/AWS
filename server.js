@@ -6,6 +6,7 @@ require("dotenv").config();
 const connectDB = require("./db/db");
 const errorHandler = require("./middlewares/errorhandler");
 const userRoutes = require("./routes/userRoutes");
+const appRoutes = require("./routes/appRoutes");
 
 const app = express();
 const port = process.env.PORT || 8000;
@@ -21,6 +22,7 @@ connectDB();
 
 //routes
 app.use("/api/users", userRoutes);
+app.use("/api/app", appRoutes);
 
 app.use("/api/products", (req, res) => {
   return res.status(200).json({

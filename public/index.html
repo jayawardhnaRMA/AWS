@@ -11,7 +11,7 @@
       --text: #1f2937;
       --muted: #6b7280;
       --primary: #2563eb;
-      --primary-hover: #1d4ed8;
+      --primary-hover: color-mix(in srgb, var(--primary) 85%, black);
       --border: #e5e7eb;
       --error: #dc2626;
       --success: #16a34a;
@@ -86,15 +86,25 @@
     .email { color: var(--muted); word-break: break-all; }
     .date { color: var(--muted); font-size: 0.8rem; }
     .empty { color: var(--muted); text-align: center; padding: 12px 0; }
+    .announcement {
+      background: color-mix(in srgb, var(--primary) 12%, white);
+      border: 1px solid color-mix(in srgb, var(--primary) 35%, white);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 12px 16px;
+    }
+    .announcement[hidden] { display: none; }
   </style>
 </head>
 <body>
   <header>
-    <h1>User Manager</h1>
-    <p>Node.js + Express + MongoDB on AWS EC2</p>
+    <h1 id="appTitle">User Manager</h1>
+    <p id="appSubtitle">Node.js + Express + MongoDB on AWS EC2</p>
   </header>
 
   <main>
+    <div id="announcement" class="announcement" hidden></div>
+
     <section class="card">
       <h2>Add a user</h2>
       <form id="userForm">
@@ -186,7 +196,32 @@
       }
     });
 
-    document.getElementById("refreshBtn").addEventListener("click", loadUsers);
+    // UI settings from the server (same ones the mobile app uses)
+    async function loadConfig() {
+      try {
+        const res = await fetch("/api/app/config", { cache: "no-store" });
+        const c = await res.json();
+        if (/^#[0-9a-fA-F]{6}$/.test(c.primaryColor || "")) {
+          document.documentElement.style.setProperty("--primary", c.primaryColor);
+        }
+        if (c.title) {
+          document.getElementById("appTitle").textContent = c.title;
+          document.title = c.title;
+        }
+        if (c.subtitle) document.getElementById("appSubtitle").textContent = c.subtitle;
+        const banner = document.getElementById("announcement");
+        banner.textContent = c.announcement || "";
+        banner.hidden = !c.announcement;
+      } catch (err) {
+        // keep the default look if config can't be loaded
+      }
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", () => {
+      loadConfig();
+      loadUsers();
+    });
+    loadConfig();
     loadUsers();
   </script>
 </body>
