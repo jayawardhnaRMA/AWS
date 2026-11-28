@@ -1,34 +1,78 @@
-# This workflow will do a clean installation of node dependencies, cache/restore them, build the source code and run tests across different versions of node
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-nodejs
+# CI: check the app installs on a GitHub-hosted machine (every push / PR).
+# CD: on push to main, deploy to the EC2 self-hosted runner and restart PM2.
 
-name: Node.js CI
+name: Node.js CI/CD
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
 
-    strategy:
-      matrix:
-        node-version: [24.x]
-        # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: "npm"
+
+      - run: npm ci
+      - run: npm run build --if-present
+      - run: npm test --if-present
+
+  deploy:
+    needs: build
+    # only deploy real pushes to main, never pull requests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
 
     steps:
-    - uses: actions/checkout@v4
-    - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ matrix.node-version }}
-        cache: 'npm'
-    - run: npm ci
-    - run: npm run build --if-present
-    - run: |
-        touch .env
-        echo "${{ secrets.MONGO_DB_URL }}" > .env
-    
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: "npm"
+
+      - run: npm ci --omit=dev
+
+      # checkout deletes untracked files, so recreate .env on every deploy
+      - name: Create .env
+        env:
+          MONGO_DB_URL: ${{ secrets.MONGO_DB_URL }}
+        run: |
+          if [ -z "$MONGO_DB_URL" ]; then
+            echo "::error::Repository secret MONGO_DB_URL is not set"
+            exit 1
+          fi
+          # works whether the secret holds just the URL or "MONGO_DB_URL=<url>"
+          case "$MONGO_DB_URL" in
+            MONGO_DB_URL=*) printf '%s\n' "$MONGO_DB_URL" > .env ;;
+            *) printf 'MONGO_DB_URL=%s\n' "$MONGO_DB_URL" > .env ;;
+          esac
+          echo "PORT=8000" >> .env
+
+      - name: Restart app with PM2
+        run: |
+          pm2 restart server --update-env || pm2 start server.js --name server
+          pm2 save
+
+      - name: Check the app responds
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://localhost:8000/api/users > /dev/null; then
+              echo "App is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::App did not respond on port 8000"
+          pm2 logs server --lines 30 --nostream
+          exit 1
